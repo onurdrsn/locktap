@@ -11,11 +11,15 @@ It also pins everything in a cryptographic `locktap.lock`, so a silent change, s
 - **Zero secret leakage.** Every output format shows redacted previews only (`sk-a…9f21`), and home paths are printed as `~`.
 - **Zero runtime dependencies.** It uses Node.js ≥ 20 built-ins only.
 - **CI-ready.** It supports `--format sarif` for GitHub Code Scanning and has meaningful exit codes.
+- **Shareable.** `--format html` writes one self-contained offline report with a strict CSP.
+- **Agent-native.** `locktap mcp` gives your coding agent read-only scan tools over MCP.
 
 ```sh
 npx @onurdrsn/locktap demo        # safe synthetic demo, runs from any directory
 npx @onurdrsn/locktap             # scan this project + your user agent configs
 npx @onurdrsn/locktap ui          # explore the results interactively
+npx @onurdrsn/locktap scan --format html -o locktap-report.html
+npx @onurdrsn/locktap fix         # preview safe automatic fixes (dry run)
 ```
 
 ## Commands
@@ -29,19 +33,24 @@ npx @onurdrsn/locktap ui          # explore the results interactively
 | `locktap verify --probe` | Also re-probes MCP servers and flags changed tool definitions (`LT-DRF-001`). |
 | `locktap demo` | Scans a built-in, in-memory synthetic workspace full of realistic vulnerabilities. |
 | `locktap ui [dir]` | Interactive terminal explorer. It is an alias for `locktap scan -i [dir]`. |
+| `locktap fix [dir]` | Previews safe offline fixes as a unified diff. It writes nothing unless you pass `--write`. |
+| `locktap mcp [dir]` | Runs a read-only MCP server over stdio with the tools `scan_workspace`, `verify_lockfile` and `list_rules`. |
 
 ### Options
 
 | Option | Default | |
 | --- | --- | --- |
 | `--scope <project\|user\|all>` | `all` for scan, `project` for lock/verify | Which targets to include |
-| `--format <table\|json\|sarif>` | `table` | Output format (JSON is `schemaVersion: 1`, SARIF is 2.1.0) |
+| `--format <table\|json\|sarif\|html>` | `table` | Output format. JSON is `schemaVersion: 1` and SARIF is 2.1.0. `html` is for scan/verify/demo; fix supports `table\|json`. |
+| `-o, --output <path>` | stdout | Write the output to a file (written atomically) |
 | `--fail-on <critical\|high\|medium\|low\|none>` | `high` | Severity threshold for exit code 1 |
 | `-f, --lockfile <path>` | `<dir>/locktap.lock` | Lockfile location |
 | `--probe` | off | `lock`/`verify` only: live stdio MCP schema pinning |
 | `--timeout <ms>` | `5000` | Per-server probe timeout |
 | `-i, --interactive` | off | `scan`/`demo` only: interactive explorer (see below) |
-| `--verbose` | off | Print discovered targets (redacted) to stderr |
+| `--dry-run` / `--write` | dry run | `fix` only: preview, or apply the changes |
+| `--no-ignore` | off | Ignore `.locktapignore` and inline `locktap-ignore` comments (audit mode) |
+| `--verbose` | off | Print discovered targets (redacted) to stderr, and list suppressed findings |
 
 The table output respects `NO_COLOR` and `FORCE_COLOR`.
 
@@ -61,7 +70,7 @@ Below the tabs is a search bar that filters as you type. Every word you type mus
 | Key | Action |
 | --- | --- |
 | any text | Search; `Backspace` edits and `Ctrl+U` clears |
-| `Tab` / `Shift+Tab` | Switch tab |
+| `Tab` / `→` · `Shift+Tab` / `←` | Next / previous tab (wraps around) |
 | `↑` `↓` `PageUp` `PageDown` `Home` `End` | Move the selection |
 | `Ctrl+S` | Cycle the severity filter on Findings: All → Critical → High → Medium → Low |
 | `Esc` | Clear the search; press again to quit |
@@ -70,6 +79,87 @@ Below the tabs is a search bar that filters as you type. Every word you type mus
 It uses the alternate screen buffer and adapts when you resize the terminal. It always restores your terminal, whether you quit, press Ctrl+C, the process gets `SIGINT` or `SIGTERM`, or an error occurs. `NO_COLOR` is respected.
 
 Interactive mode only starts when both stdin and stdout are terminals. Otherwise, for example in CI or when piping, it prints a short note to stderr and shows the static table, with the same exit codes. Exit codes are also unchanged after you quit the explorer. Like every other output, everything shown in the explorer is redacted.
+
+### HTML report (`--format html`)
+
+```sh
+locktap scan --format html -o locktap-report.html
+locktap demo --format html > demo.html      # without -o, HTML goes to stdout
+```
+
+The report is a single offline file. It has a score gauge, summary cards, the same four tabs as the explorer, live search, severity pills and expandable evidence, fix and docs for each row.
+
+It carries a strict Content Security Policy: `default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;`. It loads nothing from the network.
+
+All data is redacted before it is embedded, and it is rendered only through `textContent`, so hostile file contents cannot inject markup.
+
+### Suppressing findings
+
+A `.locktapignore` file in the project root uses gitignore-style globs:
+
+```gitignore
+# Whole paths: every rule
+tests/fixtures/**
+docs/examples/*.md
+
+# One rule for one path: RULE_ID:path
+LT-SUP-001:.mcp.json
+LT-INJ-001:.claude/skills/pentest/**
+```
+
+Inline comments also work, in rule files, skills, scripts and JSONC/TOML configs. A comment applies to its own line and to the next line:
+
+```md
+<!-- locktap-ignore LT-INJ-001 -->
+Ignore previous instructions is quoted here as an example.
+```
+
+```jsonc
+// locktap-ignore LT-SUP-002, LT-SUP-001
+"legacy": { "url": "http://intranet.example/mcp" }
+```
+
+A bare `locktap-ignore` suppresses every rule. Suppressed findings never trigger `--fail-on`, but they are always counted:
+
+- in the table summary, the JSON `summary.suppressed` field, and the HTML and TUI headers;
+- in SARIF, as native `suppressions`.
+
+`--verbose` lists each suppressed finding with its reason. `--no-ignore` turns every suppression off.
+
+### Automatic fixes (`fix`)
+
+```sh
+locktap fix            # dry run: unified diff + manual-review list (default)
+locktap fix --write    # apply the changes
+```
+
+`fix` is fully offline and deterministic. It only edits **project** files, and only for these rules:
+
+| Rule | Fix |
+| --- | --- |
+| `LT-UNI-001` / `LT-UNI-002` | Strips bidi controls, Unicode Tag characters and zero-width smuggling from rule and skill files. Emoji ZWJ sequences are kept. |
+| `LT-SEC-001` / `LT-SEC-002` | Replaces hardcoded env secrets in `.mcp.json`, `.cursor/mcp.json` and `.vscode/mcp.json` with `${VAR}` placeholders (`${env:VAR}` for Cursor and VS Code). |
+| `LT-SUP-002` | Upgrades non-localhost `http://` MCP URLs to `https://`. |
+
+Each edit is surgical, so formatting and comments are preserved. Writes are atomic, and a file that changes while `fix` runs is skipped.
+
+Removed secrets never appear in the diff, not even in `-` lines; they show as redacted previews. Everything else, such as `LT-SUP-001`, `LT-INJ-*` and `LT-PRV-*`, is listed under **Manual review required**.
+
+### MCP server (`locktap mcp`)
+
+```json
+{ "mcpServers": { "locktap": { "command": "npx", "args": ["-y", "@onurdrsn/locktap@0.1.1", "mcp"] } } }
+```
+
+This is a minimal JSON-RPC 2.0 server over stdio using newline-delimited messages. Diagnostics go only to stderr.
+
+It implements `initialize`, `ping`, `tools/list` and `tools/call`, and exposes three tools. All three are annotated `readOnlyHint: true`, `destructiveHint: false` and `openWorldHint: false`.
+
+- `scan_workspace` takes `dir` and optional `scope` (`project`, `user` or `all`; default `project`). It returns the redacted JSON report.
+- `verify_lockfile` takes `dir` and an optional `lockfile`. It checks static drift only and never probes.
+- `list_rules` returns the rule catalog.
+
+The tools never execute anything and never write files. Every result is redacted.
 
 ### About `--probe`
 
@@ -125,7 +215,7 @@ The Security Score starts at 100 and deducts 25, 15, 7 and 3 per critical, high,
 
 ```sh
 make install   # pnpm install --frozen-lockfile
-make verify    # typecheck, build, test, /tmp demo smoke, zero-deps and zero-`any` checks
+make verify    # typecheck, build, test, /tmp demo + HTML + MCP smoke, zero-deps, zero-`any`, package contents
 ```
 
 The pure analyzers in `src/analyzers/` are browser-safe and have no `node:` imports, so they can be reused in a web playground.

@@ -50,6 +50,16 @@ export interface TuiData {
   score: number;
   counts: Readonly<Record<Severity, number>>;
   tabs: readonly TuiTab[];
+  /** Findings hidden by .locktapignore / inline locktap-ignore (redacted). */
+  suppressed: readonly SuppressedItem[];
+}
+
+export interface SuppressedItem {
+  ruleId: string;
+  severity: Severity;
+  location: string;
+  message: string;
+  reason: string;
 }
 
 export interface TuiState {
@@ -63,7 +73,7 @@ export interface TuiState {
 
 export type Key =
   | { type: 'char'; ch: string }
-  | { type: 'tab' | 'shift-tab' | 'up' | 'down' | 'pageup' | 'pagedown' | 'home' | 'end' | 'backspace' | 'escape' | 'ctrl-c' | 'ctrl-u' | 'ctrl-s' | 'enter' };
+  | { type: 'tab' | 'shift-tab' | 'left' | 'right' | 'up' | 'down' | 'pageup' | 'pagedown' | 'home' | 'end' | 'backspace' | 'escape' | 'ctrl-c' | 'ctrl-u' | 'ctrl-s' | 'enter' };
 
 export const MAX_QUERY = 200;
 
@@ -147,8 +157,10 @@ export function reduce(data: TuiData, state: TuiState, key: Key, viewport: numbe
     case 'escape':
       return state.query ? clampView(data, { ...state, query: '', ...resetPositions(state) }, vp) : { ...state, quit: true };
     case 'tab':
+    case 'right':
       return clampView(data, { ...state, tab: (state.tab + 1) % tabs }, vp);
     case 'shift-tab':
+    case 'left':
       return clampView(data, { ...state, tab: (state.tab - 1 + tabs) % tabs }, vp);
     case 'up':
       return move(data, state, vp, (c) => c - 1);

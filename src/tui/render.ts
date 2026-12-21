@@ -15,7 +15,17 @@ const SGR: Readonly<Record<Style, [number, number]>> = {
 
 const SEV_STYLE: Readonly<Record<Severity, Style>> = { critical: 'red', high: 'red', medium: 'yellow', low: 'blue', info: 'gray' };
 
-export const FOOTER_HELP = 'Type to search · Tab switch tab · ↑/↓ move · Ctrl+S severity · Esc clear/quit';
+export const FOOTER_HELP = 'Type to search · Tab / ←→ switch tab · ↑/↓ move · Ctrl+S severity · Esc clear/quit';
+/** Variants for narrower terminals, so key hints are abbreviated rather than cut off. */
+export const FOOTER_VARIANTS: readonly string[] = [
+  FOOTER_HELP,
+  'Type to search · Tab / ←→ switch tab · ↑/↓ move · ^S severity · Esc clear/quit',
+  'Search: type · Tab / ←→ switch tab · ↑/↓ move · ^S severity · Esc quit',
+];
+
+export function footerFor(width: number): string {
+  return FOOTER_VARIANTS.find((f) => displayWidth(f) <= width) ?? truncate(FOOTER_VARIANTS[FOOTER_VARIANTS.length - 1] ?? '', width);
+}
 
 function paint(color: boolean, s: string, ...styles: Style[]): string {
   if (!color || styles.length === 0 || s === '') return s;
@@ -78,6 +88,7 @@ export function renderFrame(data: TuiData, state: TuiState, width: number, heigh
   const scoreText = `Score ${data.score}/100 `;
   const bar = `${'█'.repeat(filled)}${'░'.repeat(barLen - filled)}`;
   const sevParts = (['critical', 'high', 'medium', 'low'] as const).map((s) => ({ text: `${data.counts[s]} ${s}`, style: data.counts[s] > 0 ? SEV_STYLE[s] : 'gray' as Style }));
+  if (data.suppressed.length > 0) sevParts.push({ text: `${data.suppressed.length} suppressed`, style: 'gray' });
   let plain = `${scoreText}${bar}`;
   let line2 = paint(color, scoreText, scoreStyle) + paint(color, bar, scoreStyle);
   for (const p of sevParts) {
@@ -176,7 +187,7 @@ export function renderFrame(data: TuiData, state: TuiState, width: number, heigh
   lines.push(...detail);
 
   // 7. Footer.
-  lines.push(paint(color, truncate(FOOTER_HELP, w), 'dim'));
+  lines.push(paint(color, footerFor(w), 'dim'));
 
   return lines.slice(0, h).join('\n');
 }

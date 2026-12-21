@@ -73,7 +73,9 @@ describe('discovery (temp fixture dirs, fake home)', () => {
     expect(codex?.line).toBe(1);
     expect(ws.docs.map((d) => d.file).sort()).toEqual(['~/.claude/CLAUDE.md', '~/.claude/skills/u/SKILL.md']);
     expect(ws.hooks[0]?.file).toBe('~/.claude/settings.json');
-    expect(JSON.stringify(ws)).not.toContain(home.path);
+    // Raw config texts (for inline suppressions) are never rendered; everything else is normalized.
+    expect(Object.keys(ws.sources).every((k) => k.startsWith('~/'))).toBe(true);
+    expect(JSON.stringify({ ...ws, sources: {} })).not.toContain(home.path);
   });
 
   it('respects scope: project scan never reads home, user scan never reads project', () => {

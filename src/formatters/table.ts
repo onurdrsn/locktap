@@ -4,6 +4,8 @@ import { VERSION } from '../version.js';
 
 export interface Colors {
   enabled: boolean;
+  /** List suppressed findings individually. */
+  verbose?: boolean;
 }
 
 const CODES: Readonly<Record<string, [number, number]>> = {
@@ -49,7 +51,7 @@ export function formatTable(report: Report, colors: Colors): string {
       const style = report.counts[s] === 0 ? 'gray' : s === 'critical' ? 'red' : SEV_STYLE[s];
       return paint(colors, style, `${report.counts[s]} ${s}`);
     })
-    .join(' · ');
+    .join(' · ') + (report.suppressed.length > 0 ? paint(colors, 'gray', ` · ${report.suppressed.length} suppressed`) : '');
 
   const lines = [
     `${paint(colors, 'bold', `locktap ${VERSION}`)} ${paint(colors, 'dim', `· ${report.command} · ${report.root} · scope: ${report.scopes.join('+')}`)}`,
@@ -65,8 +67,18 @@ export function formatTable(report: Report, colors: Colors): string {
 
   for (const note of report.notes) out.push(paint(colors, 'cyan', `ℹ ${note}`));
 
+  const suppressedList = (): void => {
+    if (!colors.verbose || report.suppressed.length === 0) return;
+    out.push('', paint(colors, 'bold', `SUPPRESSED (${report.suppressed.length})`));
+    for (const s of report.suppressed) {
+      const f = s.finding;
+      out.push(`  ${paint(colors, 'gray', `${f.ruleId}  ${f.file}${f.line !== undefined ? `:${f.line}` : ''}`)}  ${f.message} ${paint(colors, 'dim', `— ${s.reason}`)}`);
+    }
+  };
+
   if (report.findings.length === 0) {
     out.push('', paint(colors, 'green', '✔ No findings.'));
+    suppressedList();
     return `${out.join('\n')}\n`;
   }
 
@@ -84,5 +96,6 @@ export function formatTable(report: Report, colors: Colors): string {
       out.push(`           ${paint(colors, 'dim', 'docs')}     ${paint(colors, 'gray', f.docsUrl)}`);
     }
   }
+  suppressedList();
   return `${out.join('\n')}\n`;
 }

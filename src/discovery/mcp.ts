@@ -68,6 +68,7 @@ function readJsonConfig(ctx: DiscoveryContext, abs: string, scope: TargetScope, 
   const json = parseJsonLoose(raw);
   if (!isRecord(json)) return [];
   const file = displayPath(ctx, abs, scope);
+  ctx.sources[file] = raw;
   const out: McpServer[] = [];
   for (const key of ['mcpServers', 'servers'] as const) {
     if (key in json) out.push(...serversFromMap(json[key], raw, Math.max(0, raw.indexOf(`"${key}"`)), { file, scope, client }));
@@ -88,6 +89,7 @@ function readCodexToml(ctx: DiscoveryContext, abs: string, scope: TargetScope): 
   const servers = doc.root.mcp_servers;
   if (!isRecord(servers)) return [];
   const file = displayPath(ctx, abs, scope);
+  ctx.sources[file] = raw;
   const out: McpServer[] = [];
   for (const [name, entry] of Object.entries(servers)) {
     const line = doc.tableLines.get(['mcp_servers', name].join('\u0000'));

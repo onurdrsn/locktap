@@ -10,6 +10,8 @@ const SEQUENCES: ReadonlyArray<[string, Key['type']]> = [
   ['\u001b[H', 'home'], ['\u001bOH', 'home'], ['\u001b[1~', 'home'], ['\u001b[7~', 'home'],
   ['\u001b[F', 'end'], ['\u001bOF', 'end'], ['\u001b[4~', 'end'], ['\u001b[8~', 'end'],
   ['\u001b[Z', 'shift-tab'],
+  ['\u001b[C', 'right'], ['\u001bOC', 'right'],
+  ['\u001b[D', 'left'], ['\u001bOD', 'left'],
 ];
 
 export function parseKeys(input: string): Key[] {
@@ -25,7 +27,7 @@ export function parseKeys(input: string): Key[] {
         continue;
       }
       const csi = /^\u001b(?:\[[0-9;?]*[ -/]*[@-~]|O.)/.exec(input.slice(i));
-      if (csi) { i += csi[0].length; continue; } // unknown sequence (arrows left/right, F-keys): ignore
+      if (csi) { i += csi[0].length; continue; } // unknown sequence (F-keys, modified arrows): ignore
       keys.push({ type: 'escape' });
       i += 1;
       continue;
