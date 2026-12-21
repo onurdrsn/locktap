@@ -26,7 +26,7 @@ demo: build ## Run the synthetic demo from /tmp (must exit 0)
 
 smoke: build ## From /tmp: demo HTML report to a file, and an MCP initialize handshake over a pipe
 	@cd $(SMOKE_DIR) && $(NODE) $(REPO)/dist/index.js demo --format html -o locktap-smoke.html 2>/dev/null \
-	  && grep -q 'Content-Security-Policy' locktap-smoke.html && rm -f locktap-smoke.html && echo 'ok: demo html report'
+	  && $(NODE) -e "const fs=require('fs');const f='locktap-smoke.html';const h=fs.readFileSync(f,'utf8');fs.rmSync(f,{force:true});if(!h.startsWith('<!DOCTYPE html>')||!h.includes('Content-Security-Policy')){console.error('html smoke failed');process.exit(1)}console.log('ok: demo html report')"
 	@cd $(SMOKE_DIR) && printf '%s\n' \
 	  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
 	  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
