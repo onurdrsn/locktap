@@ -107,10 +107,21 @@ export interface Workspace {
   hooks: Hook[];
   permissions: PermissionGrant[];
   tools: ProbedTool[];
+  /**
+   * Raw text of parsed config files (JSON/JSONC/TOML) keyed by display path.
+   * Used only for inline `locktap-ignore` comments; never rendered.
+   */
+  sources: Record<string, string>;
 }
 
 export function emptyWorkspace(): Workspace {
-  return { servers: [], docs: [], hooks: [], permissions: [], tools: [] };
+  return { servers: [], docs: [], hooks: [], permissions: [], tools: [], sources: {} };
+}
+
+export interface SuppressedFinding {
+  finding: Finding;
+  /** e.g. `.locktapignore:3 (tests/fixtures/**)` or `inline locktap-ignore (CLAUDE.md:12)`. */
+  reason: string;
 }
 
 export interface TargetCounts {

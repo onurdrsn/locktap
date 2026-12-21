@@ -170,5 +170,12 @@ export function buildTuiData(report: Report, ws: Workspace, redact: RedactFn): T
     score: report.score,
     counts: { ...report.counts },
     tabs,
+    suppressed: report.suppressed.map((s) => ({
+      ruleId: s.finding.ruleId,
+      severity: s.finding.severity,
+      location: redact(loc(s.finding.file, s.finding.line)),
+      message: redact(s.finding.message),
+      reason: redact(s.reason),
+    })),
   };
 }

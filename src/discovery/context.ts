@@ -9,6 +9,8 @@ export interface DiscoveryContext {
   /** Absolute home directory (injected; never read from the environment here). */
   home: string;
   scopes: ReadonlySet<TargetScope>;
+  /** Collected raw config texts (display path -> text) for inline suppressions. */
+  sources: Record<string, string>;
 }
 
 export function joinPath(base: string, ...parts: string[]): string {

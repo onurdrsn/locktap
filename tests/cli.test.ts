@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { VERSION } from '../src/version.js';
 import { tempDir, writeTree } from './helpers.js';
 
 const BIN = resolve(dirname(fileURLToPath(import.meta.url)), '../dist/index.js');
@@ -39,7 +40,7 @@ function project(name: string, files: Record<string, string>): string {
 
 describe('CLI (subprocess, run from the temp dir)', () => {
   it('--version / --help exit 0', () => {
-    expect(cli(['--version']).stdout.trim()).toBe('0.1.0');
+    expect(cli(['--version']).stdout.trim()).toBe(VERSION);
     const help = cli(['--help']);
     expect(help.code).toBe(0);
     expect(help.stdout).toContain('Usage:');
@@ -74,7 +75,7 @@ describe('CLI (subprocess, run from the temp dir)', () => {
     expect(r.code).toBe(1);
     const json = JSON.parse(r.stdout) as { schemaVersion: number; tool: { version: string }; findings: Array<{ ruleId: string; file: string; line: number; docsUrl: string }>; score: number };
     expect(json.schemaVersion).toBe(1);
-    expect(json.tool.version).toBe('0.1.0');
+    expect(json.tool.version).toBe(VERSION);
     expect(json.findings[0]).toMatchObject({ ruleId: 'LT-INJ-001', file: '.cursorrules', line: 1, docsUrl: 'https://locktap.onurd.com.tr/rules/lt-inj-001' });
     expect(json.score).toBe(85);
   });

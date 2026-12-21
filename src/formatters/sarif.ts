@@ -26,17 +26,20 @@ export function formatSarif(report: Report): string {
       properties: { 'security-severity': SECURITY_SEVERITY[r.severity], tags: ['security'], precision: 'high' },
     };
   });
-  const results = report.findings.map((f) => {
+  const toResult = (f: Report['findings'][number], suppression?: string) => {
     const region = f.line !== undefined ? { region: { startLine: f.line } } : {};
     return {
       ruleId: f.ruleId,
       ruleIndex: ruleIds.indexOf(f.ruleId),
       level: LEVEL[f.severity],
       message: { text: f.evidence ? `${f.message} Evidence: ${f.evidence}` : f.message },
-      locations: [{ physicalLocation: { artifactLocation: { uri: f.file.replace(/^~\//, '') , ...(f.file.startsWith('~/') ? { uriBaseId: 'HOME' } : { uriBaseId: '%SRCROOT%' }) }, ...region } }],
+      locations: [{ physicalLocation: { artifactLocation: { uri: f.file.replace(/^~\//, ''), ...(f.file.startsWith('~/') ? { uriBaseId: 'HOME' } : { uriBaseId: '%SRCROOT%' }) }, ...region } }],
       properties: { severity: f.severity, docsUrl: f.docsUrl },
+      // SARIF-native suppression: code scanning shows these as dismissed, not open.
+      ...(suppression !== undefined ? { suppressions: [{ kind: suppression.startsWith('inline') ? 'inSource' : 'external', justification: suppression }] } : {}),
     };
-  });
+  };
+  const results = [...report.findings.map((f) => toResult(f)), ...report.suppressed.map((s) => toResult(s.finding, s.reason))];
   const sarif = {
     $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
     version: '2.1.0',

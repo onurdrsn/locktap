@@ -14,6 +14,7 @@ function readSettings(ctx: DiscoveryContext, abs: string, scope: TargetScope, ou
   const json = parseJsonLoose(raw);
   if (!isRecord(json)) return;
   const file = displayPath(ctx, abs, scope);
+  ctx.sources[file] = raw;
 
   if (isRecord(json.hooks)) {
     for (const [event, groups] of Object.entries(json.hooks)) {

@@ -12,10 +12,11 @@ import { buildReport } from '../src/report.js';
 import { ENTER_SCREEN, LEAVE_SCREEN, runInteractive, type TuiInput, type TuiOutput } from '../src/tui/app.js';
 import { buildTuiData } from '../src/tui/data.js';
 import { parseKeys } from '../src/tui/keys.js';
-import { FOOTER_HELP, renderFrame } from '../src/tui/render.js';
+import { FOOTER_HELP, footerFor, renderFrame } from '../src/tui/render.js';
 import { computeLayout, initialState, reduce, selectedRow, tabCounts, visibleRows, type Key, type TuiData, type TuiState } from '../src/tui/state.js';
 import { displayWidth, truncate, truncateStart, wrap } from '../src/tui/text.js';
 import { countTargets } from '../src/types.js';
+import { VERSION } from '../src/version.js';
 import { CANARY, doc, hook, server, tempDir, writeTree, ws } from './helpers.js';
 
 const BIN = resolve(dirname(fileURLToPath(import.meta.url)), '../dist/index.js');
@@ -45,7 +46,8 @@ describe('keys', () => {
     expect(parseKeys('\u0003\u0015\u0013\u007f\r').map((k) => k.type)).toEqual(['ctrl-c', 'ctrl-u', 'ctrl-s', 'backspace', 'enter']);
     expect(parseKeys('\u001b')).toEqual([{ type: 'escape' }]);
     expect(parseKeys('ab😀')).toEqual([{ type: 'char', ch: 'a' }, { type: 'char', ch: 'b' }, { type: 'char', ch: '😀' }]);
-    expect(parseKeys('\u001b[C\u001b[D\u001b[15~')).toEqual([]); // unknown sequences ignored
+    expect(parseKeys('\u001b[C\u001b[D\u001bOC\u001bOD').map((k) => k.type)).toEqual(['right', 'left', 'right', 'left']);
+    expect(parseKeys('\u001b[15~\u001b[1;5C')).toEqual([]); // unknown sequences (F5, Ctrl+→) ignored
   });
 });
 
@@ -100,6 +102,41 @@ describe('tui state (pure)', () => {
     expect(s.tab).toBe(0);
     s = press(data, s, [{ type: 'shift-tab' }]);
     expect(s.tab).toBe(3);
+  });
+
+  it('switches tabs with → / ← (wrapping), keeping query editing intact', () => {
+    let s = press(data, init, ['np', { type: 'right' }]);
+    expect(s.tab).toBe(1);
+    s = press(data, s, ['x', { type: 'backspace' }, 'x']);
+    expect(s.query).toBe('npx');
+    s = press(data, s, [{ type: 'right' }, { type: 'right' }, { type: 'right' }]);
+    expect(s.tab).toBe(0); // wrapped past the last tab
+    s = press(data, s, [{ type: 'left' }]);
+    expect(s.tab).toBe(3); // wrapped backwards
+    expect(press(data, s, [{ type: 'left' }, { type: 'right' }]).tab).toBe(3);
+    expect(press(data, s, [{ type: 'ctrl-u' }]).query).toBe('');
+    const esc = press(data, s, [{ type: 'escape' }]);
+    expect(esc.query).toBe('');
+    expect(esc.quit).toBe(false);
+  });
+
+  it('clamps selection and scroll per tab when switching with ← / →', () => {
+    // Move far down on Findings, go to a short tab and back: each tab keeps its own clamped position.
+    const deep = press(data, init, [{ type: 'end' }], 5);
+    const n = visibleRows(data, deep).length;
+    const onServers = press(data, deep, [{ type: 'right' }, { type: 'end' }], 5);
+    expect(onServers.cursor[1]).toBe(data.tabs[1]!.rows.length - 1);
+    expect(onServers.scroll[1]).toBe(Math.max(0, data.tabs[1]!.rows.length - 5));
+    const back = press(data, onServers, [{ type: 'left' }], 5);
+    expect(back.tab).toBe(0);
+    expect(back.cursor[0]).toBe(n - 1);
+    expect(back.scroll[0]).toBe(n - 5);
+    // A query that empties the Skills tab: switching there clamps to 0 / 0.
+    const filtered = press(data, back, ['lt-sec-001', { type: 'right' }, { type: 'right' }], 5);
+    expect(filtered.tab).toBe(2);
+    expect(visibleRows(data, filtered)).toHaveLength(0);
+    expect(filtered.cursor[2]).toBe(0);
+    expect(filtered.scroll[2]).toBe(0);
   });
 
   it('cycles the severity filter with Ctrl+S on Findings only', () => {
@@ -174,7 +211,7 @@ describe('tui render (pure)', () => {
   it('80x24 layout: header, tabs, search, columns, scroll indicator, detail, footer', () => {
     const frame = renderFrame(data, initialState(data), 80, 24, false);
     const lines = frame.split('\n');
-    expect(lines[0]).toContain('locktap 0.1.0');
+    expect(lines[0]).toContain(`locktap ${VERSION}`);
     expect(lines[1]).toMatch(/^Score 0\/100 /);
     expect(lines[2]).toContain('[Findings (21)]');
     expect(lines[2]).toContain('MCP Servers (6)');
@@ -184,7 +221,9 @@ describe('tui render (pure)', () => {
     expect(lines[6]).toMatch(/^› CRITICAL/);
     expect(frame).toContain('1-10 of 21');
     expect(frame).toMatch(/Fix\s+/);
-    expect(lines[23]).toBe(FOOTER_HELP);
+    expect(lines[23]).toBe(footerFor(80));
+    expect(lines[23]).toContain('Tab / ←→ switch tab');
+    expect(lines[23]).toContain('Esc clear/quit');
   });
 
   it('140x40 shows the full detail panel including docs URL and evidence', () => {
@@ -192,6 +231,7 @@ describe('tui render (pure)', () => {
     expect(frame).toContain('Docs      https://locktap.onurd.com.tr/rules/');
     expect(frame).toContain('Evidence');
     expect(frame).toMatch(/\d+-\d+ of 21/);
+    expect(frame.split('\n')[39]).toBe(FOOTER_HELP);
   });
 
   it('renders each target tab with its own columns', () => {

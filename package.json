@@ -1,6 +1,6 @@
 {
   "name": "@onurdrsn/locktap",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Offline, zero-dependency security auditor and tool-poisoning drift detector for local AI coding agent configs (MCP servers, skills, rules, hooks).",
   "type": "module",
   "bin": {
