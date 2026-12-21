@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: [20, 22, 24]
+    steps:
+      # This repository uses SHA-256 object format, which actions/checkout does
+      # not support (it initializes a SHA-1 repo). Fetch the ref directly instead;
+      # the token is passed per-command and never persisted to .git/config.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH="$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c http.extraheader="AUTHORIZATION: basic ${AUTH}" fetch -q --depth=1 --no-tags origin "+${GITHUB_REF}:refs/remotes/origin/ci"
+          git checkout -q --detach refs/remotes/origin/ci
+          git log -1 --format='Checked out %H (%s)'
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Test
+        run: pnpm run test
+
+      - name: Demo smoke test from /tmp
+        run: |
+          cd /tmp
+          node "$GITHUB_WORKSPACE/dist/index.js" demo
+          node "$GITHUB_WORKSPACE/dist/index.js" demo --format sarif > /dev/null
+          node "$GITHUB_WORKSPACE/dist/index.js" --version
+
+      - name: Zero runtime dependencies and zero `any`
+        run: make check-deps check-any
+
+      - name: Package contents
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        run: make check-pack

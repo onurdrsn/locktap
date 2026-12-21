@@ -1,0 +1,60 @@
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses SHA-256 object format, which actions/checkout does
+      # not support (it initializes a SHA-1 repo). Fetch the ref directly instead;
+      # the token is passed per-command and never persisted to .git/config.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH="$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c http.extraheader="AUTHORIZATION: basic ${AUTH}" fetch -q --depth=1 --no-tags origin "+${GITHUB_REF}:refs/remotes/origin/ci"
+          git checkout -q --detach refs/remotes/origin/ci
+          git log -1 --format='Checked out %H (%s)'
+
+      - uses: pnpm/action-setup@v4
+
+      # No `registry-url`: it writes an .npmrc expecting NODE_AUTH_TOKEN, which
+      # conflicts with OIDC Trusted Publishing.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Use latest npm (Trusted Publishing needs npm >= 11.5.1)
+        run: npm install -g npm@latest
+
+      - name: Check tag matches package.json version
+        run: |
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if [ "v${PKG_VERSION}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json version v${PKG_VERSION}" >&2
+            exit 1
+          fi
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm run build
+      - run: pnpm run test
+      - run: make check-deps check-any
+
+      - name: Demo smoke test from /tmp
+        run: cd /tmp && node "$GITHUB_WORKSPACE/dist/index.js" demo
+
+      # OIDC Trusted Publishing: no NPM_TOKEN / NODE_AUTH_TOKEN.
+      - run: npm publish --provenance --access public

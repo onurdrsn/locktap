@@ -1,0 +1,51 @@
+{
+  "name": "@onurdrsn/locktap",
+  "version": "0.1.0",
+  "description": "Offline, zero-dependency security auditor and tool-poisoning drift detector for local AI coding agent configs (MCP servers, skills, rules, hooks).",
+  "type": "module",
+  "bin": {
+    "locktap": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "test": "tsc -p tsconfig.build.json && vitest run",
+    "prepublishOnly": "npm run typecheck && npm run build && npx vitest run"
+  },
+  "keywords": [
+    "mcp",
+    "security",
+    "audit",
+    "ai-agents",
+    "claude-code",
+    "cursor",
+    "codex",
+    "tool-poisoning",
+    "lockfile",
+    "sarif"
+  ],
+  "author": "Onur Dursun",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/onurdrsn/locktap.git"
+  },
+  "homepage": "https://locktap.onurd.com.tr",
+  "bugs": {
+    "url": "https://github.com/onurdrsn/locktap/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@12.10.1",
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}
