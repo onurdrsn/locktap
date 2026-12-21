@@ -15,6 +15,7 @@ It also pins everything in a cryptographic `locktap.lock`, so a silent change, s
 ```sh
 npx @onurdrsn/locktap demo        # safe synthetic demo, runs from any directory
 npx @onurdrsn/locktap             # scan this project + your user agent configs
+npx @onurdrsn/locktap ui          # explore the results interactively
 ```
 
 ## Commands
@@ -27,6 +28,7 @@ npx @onurdrsn/locktap             # scan this project + your user agent configs
 | `locktap verify [dir]` | Compares the workspace against `locktap.lock` and reports added, modified or removed items as `LT-DRF-*`. |
 | `locktap verify --probe` | Also re-probes MCP servers and flags changed tool definitions (`LT-DRF-001`). |
 | `locktap demo` | Scans a built-in, in-memory synthetic workspace full of realistic vulnerabilities. |
+| `locktap ui [dir]` | Interactive terminal explorer. It is an alias for `locktap scan -i [dir]`. |
 
 ### Options
 
@@ -38,11 +40,36 @@ npx @onurdrsn/locktap             # scan this project + your user agent configs
 | `-f, --lockfile <path>` | `<dir>/locktap.lock` | Lockfile location |
 | `--probe` | off | `lock`/`verify` only: live stdio MCP schema pinning |
 | `--timeout <ms>` | `5000` | Per-server probe timeout |
+| `-i, --interactive` | off | `scan`/`demo` only: interactive explorer (see below) |
 | `--verbose` | off | Print discovered targets (redacted) to stderr |
 
 The table output respects `NO_COLOR` and `FORCE_COLOR`.
 
 **Exit codes:** `0` clean, `1` findings at or above `--fail-on` (or lockfile drift), `2` usage or runtime error.
+
+### Interactive explorer (`ui`, `scan -i`, `demo -i`)
+
+```sh
+locktap ui            # same as: locktap scan -i
+locktap demo -i       # try it on the synthetic workspace
+```
+
+The explorer is a full-screen view built only on Node.js built-ins, with no runtime dependencies. It has four tabs: **Findings**, **MCP Servers**, **Skills** and **Rules & Hooks**. Each tab label shows a live `filtered/total` count.
+
+Below the tabs is a search bar that filters as you type. Every word you type must match, and matching ignores case. It searches rule IDs, severity, paths, names, messages and redacted evidence. The table scrolls, and a detail panel shows the selected row's location, evidence, fix and docs link.
+
+| Key | Action |
+| --- | --- |
+| any text | Search; `Backspace` edits and `Ctrl+U` clears |
+| `Tab` / `Shift+Tab` | Switch tab |
+| `↑` `↓` `PageUp` `PageDown` `Home` `End` | Move the selection |
+| `Ctrl+S` | Cycle the severity filter on Findings: All → Critical → High → Medium → Low |
+| `Esc` | Clear the search; press again to quit |
+| `Ctrl+C` | Quit |
+
+It uses the alternate screen buffer and adapts when you resize the terminal. It always restores your terminal, whether you quit, press Ctrl+C, the process gets `SIGINT` or `SIGTERM`, or an error occurs. `NO_COLOR` is respected.
+
+Interactive mode only starts when both stdin and stdout are terminals. Otherwise, for example in CI or when piping, it prints a short note to stderr and shows the static table, with the same exit codes. Exit codes are also unchanged after you quit the explorer. Like every other output, everything shown in the explorer is redacted.
 
 ### About `--probe`
 

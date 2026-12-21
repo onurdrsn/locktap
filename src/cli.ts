@@ -13,6 +13,9 @@ import { compareLockfiles } from './lock/drift.js';
 import { buildLockfile, parseLockfile, serializeLockfile, serverKey } from './lock/lockfile.js';
 import { probeServer } from './lock/probe.js';
 import { Redactor } from './redact.js';
+import { buildTuiData } from './tui/data.js';
+import { runInteractive } from './tui/app.js';
+import type { TuiData } from './tui/state.js';
 import { buildReport, type Command, type Report } from './report.js';
 import { countTargets, SEVERITY_RANK, type Finding, type ProbedTool, type Severity, type TargetScope, type Workspace } from './types.js';
 import { VERSION } from './version.js';
@@ -24,7 +27,12 @@ export interface CliIo {
   env: Record<string, string | undefined>;
   /** Absolute home directory. */
   home: string;
+  /** stdout is a TTY (controls default coloring). */
   isTTY: boolean;
+  /** stdin AND stdout are TTYs: required for interactive mode. */
+  interactiveTTY?: boolean;
+  /** Launch the interactive explorer; resolves when the user quits. */
+  runTui?: (data: TuiData, color: boolean) => Promise<void>;
 }
 
 type Format = 'table' | 'json' | 'sarif';
@@ -39,6 +47,7 @@ Usage:
   locktap lock [dir]        Write locktap.lock with SHA-256 pins of MCP servers, hooks, rules and skills
   locktap verify [dir]      Compare the workspace against locktap.lock and report drift
   locktap demo              Scan a built-in synthetic risky workspace (safe, in-memory)
+  locktap ui [dir]          Interactive explorer (alias for \`scan -i\`)
 
 Options:
   --scope <project|user|all>   Targets to include (default: all for scan, project for lock/verify)
@@ -48,6 +57,8 @@ Options:
   -f, --lockfile <path>        Lockfile path (default: <dir>/locktap.lock)
   --probe                      lock/verify only: spawn stdio MCP servers to pin tools/list schemas
   --timeout <ms>               Probe timeout per server (default: 5000)
+  -i, --interactive            scan/demo only: interactive terminal explorer (search, tabs, details);
+                               falls back to the static table when not attached to a TTY
   --verbose                    Print discovered targets to stderr
   -h, --help                   Show help
   -v, --version                Show version
@@ -66,6 +77,7 @@ interface Options {
   probe: boolean;
   timeout: number;
   verbose: boolean;
+  interactive: boolean;
 }
 
 function oneOf<T extends string>(value: string | undefined, allowed: readonly T[], flag: string): T | undefined {
@@ -89,6 +101,7 @@ function parse(argv: string[], io: CliIo): Options | 'help' | 'version' {
         probe: { type: 'boolean' },
         timeout: { type: 'string' },
         verbose: { type: 'boolean' },
+        interactive: { type: 'boolean', short: 'i' },
         help: { type: 'boolean', short: 'h' },
         version: { type: 'boolean', short: 'v' },
       },
@@ -104,7 +117,11 @@ function parse(argv: string[], io: CliIo): Options | 'help' | 'version' {
   let command: Command = 'scan';
   const rest = [...positionals];
   if (rest[0] === 'help') return 'help';
-  if (rest[0] !== undefined && (commands as readonly string[]).includes(rest[0])) command = rest.shift() as Command;
+  let interactive = values.interactive === true;
+  if (rest[0] === 'ui') {
+    rest.shift();
+    interactive = true;
+  } else if (rest[0] !== undefined && (commands as readonly string[]).includes(rest[0])) command = rest.shift() as Command;
   if (command === 'demo' && rest.length > 0) throw new UsageError('demo takes no directory argument');
   if (rest.length > 1) throw new UsageError(`unexpected argument "${rest[1] ?? ''}"`);
 
@@ -113,6 +130,8 @@ function parse(argv: string[], io: CliIo): Options | 'help' | 'version' {
   const failOn = oneOf(values['fail-on'], ['critical', 'high', 'medium', 'low', 'none'] as const, '--fail-on') ?? 'high';
   const probe = values.probe === true;
   if (probe && command !== 'lock' && command !== 'verify') throw new UsageError('--probe is only valid with lock or verify');
+  if (interactive && command !== 'scan' && command !== 'demo') throw new UsageError('-i/--interactive is only valid with scan, demo or ui');
+  if (interactive && format !== 'table') throw new UsageError('-i/--interactive cannot be combined with --format json/sarif');
 
   let timeout = 5000;
   if (values.timeout !== undefined) {
@@ -127,7 +146,7 @@ function parse(argv: string[], io: CliIo): Options | 'help' | 'version' {
   }
   const lockfile = values.lockfile !== undefined ? resolve(io.cwd, values.lockfile) : resolve(dir, 'locktap.lock');
   const scopes: TargetScope[] = scope === 'all' ? ['project', 'user'] : [scope];
-  return { command, dir, scopes, format, failOn, lockfile, probe, timeout, verbose: values.verbose === true };
+  return { command, dir, scopes, format, failOn, lockfile, probe, timeout, verbose: values.verbose === true, interactive };
 }
 
 function useColor(io: CliIo): boolean {
@@ -199,13 +218,25 @@ async function probeAll(ws: Workspace, opts: Options, notes: string[]): Promise<
   return { tools, failed };
 }
 
+/** Show the interactive explorer, or fall back to the static table when not on a TTY. */
+async function present(report: Report, ws: Workspace, opts: Options, io: CliIo, redactor: Redactor): Promise<void> {
+  if (opts.interactive) {
+    if (io.interactiveTTY && io.runTui) {
+      await io.runTui(buildTuiData(report, ws, (s) => redactor.apply(s)), useColor({ ...io, isTTY: true }));
+      return;
+    }
+    io.stderr('locktap: interactive mode needs a TTY on stdin and stdout; showing static output.\n');
+  }
+  io.stdout(render(report, opts.format, io, redactor));
+}
+
 async function execute(opts: Options, io: CliIo): Promise<number> {
   const redactor = new Redactor(io.home);
 
   if (opts.command === 'demo') {
     const { report, workspace } = runDemo();
     redactor.addWorkspace(workspace);
-    io.stdout(render(report, opts.format, io, redactor));
+    await present(report, workspace, opts, io, redactor);
     return 0;
   }
 
@@ -218,7 +249,7 @@ async function execute(opts: Options, io: CliIo): Promise<number> {
   if (opts.command === 'scan') {
     const findings = analyzeWorkspace(ws, { home: io.home });
     const report = buildReport({ ...base, command: 'scan', targets: countTargets(ws), findings, notes });
-    io.stdout(render(report, opts.format, io, redactor));
+    await present(report, ws, opts, io, redactor);
     return exceeds(report.findings, opts.failOn) ? 1 : 0;
   }
 
@@ -279,5 +310,7 @@ export function defaultIo(): CliIo {
     env: process.env,
     home: homedir(),
     isTTY: process.stdout.isTTY === true,
+    interactiveTTY: process.stdin.isTTY === true && process.stdout.isTTY === true,
+    runTui: (data, color) => runInteractive(data, { input: process.stdin, output: process.stdout, color }),
   };
 }

@@ -33,6 +33,12 @@ describe('browser safety', () => {
     }
   });
 
+  it.each(['state.ts', 'render.ts', 'keys.ts', 'text.ts', 'data.ts'])('src/tui/%s is pure (no Node.js imports, transitively)', (f) => {
+    for (const [file, deps] of closure(join(SRC, 'tui', f))) {
+      expect(deps.filter((d) => d.startsWith('node:')), file).toEqual([]);
+    }
+  });
+
   it('src/ contains no `any` types', () => {
     const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
     for (const file of walk(SRC).filter((f) => f.endsWith('.ts'))) {

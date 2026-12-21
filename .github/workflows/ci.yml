@@ -54,6 +54,4 @@ jobs:
 
       - name: Package contents
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
-        run: |
-          npm pack --dry-run --json > /tmp/pack.json
-          node -e "const f=require('/tmp/pack.json')[0].files.map(x=>x.path);const bad=f.filter(p=>!/^(dist\/|README\.md$|LICENSE$|package\.json$)/.test(p));if(bad.length){console.error('unexpected files in package:',bad);process.exit(1)}console.log(f.length+' files ok')"
+        run: make check-pack
