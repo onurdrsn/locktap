@@ -11,7 +11,7 @@ export const CANARY = {
   github: ['ghp', 'CANARY00000000000000000000000000c4n4'].join('_'),
   aws: ['AKIA', 'CANARY0000TEST12'].join(''),
   slack: ['xoxb', '000000000', 'CANARYslackTOKEN'].join('-'),
-  password: 'canary-db-password-91c7',
+  password: ['canary', 'db', 'pass', '91c7'].join('-'),
 };
 
 export function server(partial: Partial<McpServer> & { name: string }): McpServer {

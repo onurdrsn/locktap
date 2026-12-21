@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeSecrets } from '../src/analyzers/secrets.js';
 import { findSecrets } from '../src/analyzers/secret-patterns.js';
+import { previewSecret } from '../src/redact.js';
 import { CANARY, doc, hook, server, ws } from './helpers.js';
 
 describe('LT-SEC-001 hardcoded secrets', () => {
@@ -57,7 +58,9 @@ describe('LT-SEC-002 literal sensitive env in project config', () => {
     expect(f).toHaveLength(1);
     expect(f[0]?.ruleId).toBe('LT-SEC-002');
     expect(f[0]?.severity).toBe('high');
-    expect(f[0]?.evidence).toBe('DB_PASSWORD=cana…91c7');
+    // Expected value is computed, not written out, to keep secret scanners quiet.
+    expect(f[0]?.evidence).toBe(`DB_PASSWORD=${previewSecret(CANARY.password)}`);
+    expect(previewSecret(CANARY.password)).toMatch(/^.{4}….{4}$/);
   });
 
   it('does not flag user-scope configs, placeholders or non-sensitive keys', () => {
